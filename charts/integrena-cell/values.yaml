@@ -9,6 +9,8 @@ security:
   enableNetworkPolicies: true
   runAsNonRoot: true
   runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
   readOnlyRootFilesystem: true
 
 externalSecrets:
@@ -30,6 +32,7 @@ opsApi:
       cpu: "250m"
       memory: "512Mi"
     limits:
+      cpu: "1000m"
       memory: "1Gi"
 
 workers:

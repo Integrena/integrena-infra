@@ -16,11 +16,13 @@
     },
     "security": {
       "type": "object",
-      "required": ["enableNetworkPolicies", "runAsNonRoot", "runAsUser", "readOnlyRootFilesystem"],
+      "required": ["enableNetworkPolicies", "runAsNonRoot", "runAsUser", "runAsGroup", "fsGroup", "readOnlyRootFilesystem"],
       "properties": {
         "enableNetworkPolicies": { "type": "boolean" },
         "runAsNonRoot": { "type": "boolean", "const": true },
         "runAsUser": { "type": "integer", "minimum": 1000 },
+        "runAsGroup": { "type": "integer", "minimum": 1000 },
+        "fsGroup": { "type": "integer", "minimum": 1000 },
         "readOnlyRootFilesystem": { "type": "boolean", "const": true }
       }
     }
