@@ -5,14 +5,41 @@ on:
     branches: [development, main]
   push:
     branches: [development, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   helm-lint:
+    name: helm-lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: azure/setup-helm@v4
-      - name: Lint integrena-cell Helm chart
-        run: helm lint charts/integrena-cell
-      - name: Render Helm templates with default values
-        run: helm template sandbox charts/integrena-cell > /dev/null
+      - name: Install kubeconform (SHA-256 verified)
+        run: |
+          curl -sSL -o /tmp/kubeconform.tar.gz https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz
+          echo "95f14e87aa28c09d5941f11bd024c1d02fdc0303ccaa23f61cef67bc92619d73  /tmp/kubeconform.tar.gz" | sha256sum -c -
+          tar -xz -C /usr/local/bin -f /tmp/kubeconform.tar.gz kubeconform
+      - name: Strict lint integrena-cell Helm chart
+        run: helm lint --strict charts/integrena-cell
+      - name: Render and validate Kubernetes manifests with kubeconform
+        run: |
+          mkdir -p /tmp/rendered
+          helm template sandbox charts/integrena-cell > /tmp/rendered/cell.yaml
+          kubeconform -strict -summary /tmp/rendered/cell.yaml
+      - name: Trivy Kubernetes Security & Misconfiguration Scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: /tmp/rendered
+          format: table
+          exit-code: "1"
+          severity: HIGH,CRITICAL

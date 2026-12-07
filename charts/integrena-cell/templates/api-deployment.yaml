@@ -1,0 +1,101 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-api
+  labels:
+    app.kubernetes.io/name: integrena-api
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    integrena.io/utility-id: {{ .Values.global.utilityId | quote }}
+    integrena.io/bulkhead: api
+spec:
+  replicas: {{ .Values.api.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: integrena-api
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: integrena-api
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        integrena.io/bulkhead: api
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: {{ .Values.security.runAsNonRoot }}
+        runAsUser: {{ .Values.security.runAsUser }}
+        runAsGroup: {{ .Values.security.runAsGroup }}
+        fsGroup: {{ .Values.security.fsGroup }}
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: api
+          image: "{{ .Values.global.imageRegistry }}/{{ .Values.api.image.repository }}:{{ .Values.api.image.tag }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          env:
+            - name: INTEGRENA_UTILITY_ID
+              value: {{ .Values.global.utilityId | quote }}
+            - name: INTEGRENA_ENV
+              value: {{ .Values.global.env | quote }}
+            - name: INTEGRENA_TEMPORAL_ADDRESS
+              value: {{ .Values.endpoints.temporalAddress | quote }}
+            - name: INTEGRENA_TEMPORAL_NAMESPACE
+              value: {{ .Values.endpoints.temporalNamespace | quote }}
+            - name: INTEGRENA_KAFKA_BOOTSTRAP_SERVERS
+              value: {{ .Values.endpoints.kafkaBootstrapServers | quote }}
+            - name: INTEGRENA_OBJECT_STORE_ENDPOINT
+              value: {{ .Values.endpoints.objectStoreEndpoint | quote }}
+            - name: INTEGRENA_OBJECT_STORE_BUCKET
+              value: {{ .Values.endpoints.objectStoreBucket | quote }}
+            - name: INTEGRENA_ICEBERG_REST_URI
+              value: {{ .Values.endpoints.icebergRestUri | quote }}
+            - name: INTEGRENA_CLICKHOUSE_ENABLED
+              value: {{ .Values.optionalComponents.clickhouseHotSink.enabled | quote }}
+            {{- if .Values.optionalComponents.clickhouseHotSink.enabled }}
+            - name: INTEGRENA_CLICKHOUSE_URL
+              value: {{ .Values.endpoints.clickhouseUrl | quote }}
+            {{- end }}
+            - name: INTEGRENA_OIDC_ISSUER_URL
+              value: {{ .Values.endpoints.oidcIssuerUrl | quote }}
+            - name: INTEGRENA_OIDC_JWKS_URI
+              value: {{ .Values.endpoints.oidcJwksUri | quote }}
+            - name: INTEGRENA_SECRETS_DIR
+              value: "/var/run/integrena/secrets"
+            - name: INTEGRENA_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.externalSecrets.databaseSecretName | quote }}
+                  key: database_url
+          ports:
+            - name: http
+              containerPort: {{ .Values.api.service.port }}
+          resources:
+            {{- toYaml .Values.api.resources | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: cell-secrets
+              mountPath: /var/run/integrena/secrets
+              readOnly: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: {{ .Values.security.readOnlyRootFilesystem }}
+            capabilities:
+              drop:
+                - ALL
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: cell-secrets
+          secret:
+            secretName: {{ .Values.externalSecrets.cellSecretsName | quote }}
+            optional: {{ not .Values.externalSecrets.enabled }}

@@ -10,7 +10,7 @@ All rules in `.agents/AGENTS.md` apply automatically.
 ## Core Design Responsibilities
 1. **Universal Helm Chart (`charts/integrena-cell/`):**
    - Keep `values.yaml` clean, documented, and strictly validated by `values.schema.json`.
-   - Provide separate Deployments, Services, PDBs, HPAs/KEDA ScaledObjects, and `NetworkPolicy` manifests for `storm-outage-worker`, `ami-bulk-worker`, `command-erp-worker`, `temporal`, `ops-api`, `ops-ui`, `sftpgo`, and `polaris`.
+   - Provide separate Deployments, Services, PDBs, HPAs/KEDA ScaledObjects, and `NetworkPolicy` manifests for `storm-outage-worker`, `ami-bulk-worker`, `command-erp-worker`, `temporal`, `api`, `web`, `sftpgo`, and `polaris`.
    - Mount secrets strictly via Kubernetes External Secrets Operator (`ExternalSecret` → read-only tmpfs volumes).
 2. **Multi-Cloud & On-Prem Provider Bootstraps (`providers/{aws,azure,gcp,onprem}/`):**
    - Provision strictly private-only clusters, HA PostgreSQL 16 with PITR, Kafka/Redpanda with TLS + Schema Registry, S3/MinIO with WORM Object Lock & site/region replication, and per-utility Customer-Managed Keys (KMS / Key Vault / Vault-OpenBao).
