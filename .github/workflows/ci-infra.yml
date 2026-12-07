@@ -5,6 +5,7 @@ on:
     branches: [development, main]
   push:
     branches: [development, main]
+  workflow_dispatch:
 
 jobs:
   helm-lint:
@@ -12,7 +13,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: azure/setup-helm@v4
-      - name: Lint integrena-cell Helm chart
-        run: helm lint charts/integrena-cell
-      - name: Render Helm templates with default values
-        run: helm template sandbox charts/integrena-cell > /dev/null
+      - name: Install kubeconform
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar -xz -C /usr/local/bin kubeconform
+      - name: Strict lint integrena-cell Helm chart
+        run: helm lint --strict charts/integrena-cell
+      - name: Validate rendered Kubernetes manifests with kubeconform
+        run: helm template sandbox charts/integrena-cell | kubeconform -strict -summary
