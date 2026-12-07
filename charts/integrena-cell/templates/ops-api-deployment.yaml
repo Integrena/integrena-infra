@@ -30,6 +30,11 @@ spec:
         - name: ops-api
           image: "{{ .Values.global.imageRegistry }}/{{ .Values.opsApi.image.repository }}:{{ .Values.opsApi.image.tag }}"
           imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          env:
+            - name: INTEGRENA_UTILITY_ID
+              value: {{ .Values.global.utilityId | quote }}
+            - name: INTEGRENA_ENV
+              value: {{ .Values.global.env | quote }}
           ports:
             - name: http
               containerPort: {{ .Values.opsApi.service.port }}

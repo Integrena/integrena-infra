@@ -7,4 +7,20 @@ spec:
   podSelector: {}
   policyTypes:
     - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-allow-ops-api-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: integrena-ops-api
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: {{ .Values.opsApi.service.port }}
 {{- end }}
