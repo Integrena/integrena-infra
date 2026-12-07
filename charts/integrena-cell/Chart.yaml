@@ -1,0 +1,6 @@
+apiVersion: v2
+name: integrena-cell
+description: Cloud-agnostic Single-Tenant Utility Cell Helm Chart for Integrena (AWS EKS, Azure AKS, GCP GKE, OpenShift, Air-Gapped On-Prem)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

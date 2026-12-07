@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Integrena Utility Cell Helm Values Schema",
+  "type": "object",
+  "required": ["global", "security", "opsApi", "workers"],
+  "properties": {
+    "global": {
+      "type": "object",
+      "required": ["utilityId", "env", "imageRegistry"],
+      "properties": {
+        "utilityId": { "type": "string", "minLength": 1 },
+        "env": { "type": "string", "enum": ["dev", "qa", "uat", "prod"] },
+        "imageRegistry": { "type": "string", "minLength": 1 },
+        "imagePullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] }
+      }
+    },
+    "security": {
+      "type": "object",
+      "required": ["enableNetworkPolicies", "runAsNonRoot", "runAsUser", "readOnlyRootFilesystem"],
+      "properties": {
+        "enableNetworkPolicies": { "type": "boolean" },
+        "runAsNonRoot": { "type": "boolean", "const": true },
+        "runAsUser": { "type": "integer", "minimum": 1000 },
+        "readOnlyRootFilesystem": { "type": "boolean", "const": true }
+      }
+    }
+  }
+}

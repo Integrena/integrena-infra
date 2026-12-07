@@ -1,0 +1,51 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-ops-api
+  labels:
+    app.kubernetes.io/name: integrena-ops-api
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    integrena.io/utility-id: {{ .Values.global.utilityId | quote }}
+    integrena.io/bulkhead: ops-cockpit
+spec:
+  replicas: {{ .Values.opsApi.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: integrena-ops-api
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: integrena-ops-api
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        integrena.io/bulkhead: ops-cockpit
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: {{ .Values.security.runAsNonRoot }}
+        runAsUser: {{ .Values.security.runAsUser }}
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: ops-api
+          image: "{{ .Values.global.imageRegistry }}/{{ .Values.opsApi.image.repository }}:{{ .Values.opsApi.image.tag }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.opsApi.service.port }}
+          resources:
+            {{- toYaml .Values.opsApi.resources | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: {{ .Values.security.readOnlyRootFilesystem }}
+            capabilities:
+              drop:
+                - ALL

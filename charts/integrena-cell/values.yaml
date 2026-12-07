@@ -1,0 +1,71 @@
+# Safe, cloud-agnostic defaults for a Single-Tenant Utility Cell
+global:
+  utilityId: "reference-sandbox"
+  env: "dev"
+  imageRegistry: "ghcr.io/integrena"
+  imagePullPolicy: IfNotPresent
+
+security:
+  enableNetworkPolicies: true
+  runAsNonRoot: true
+  runAsUser: 10001
+  readOnlyRootFilesystem: true
+
+externalSecrets:
+  enabled: true
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: utility-secret-store
+
+opsApi:
+  replicaCount: 2
+  image:
+    repository: integrena-ops-api
+    tag: "0.1.0"
+  service:
+    type: ClusterIP
+    port: 8000
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+    limits:
+      memory: "1Gi"
+
+workers:
+  stormOutage:
+    enabled: true
+    replicaCount: 2
+    maxReplicas: 30
+    resources:
+      requests:
+        cpu: "500m"
+        memory: "1Gi"
+      limits:
+        memory: "2Gi"
+  amiBulk:
+    enabled: true
+    replicaCount: 2
+    resources:
+      requests:
+        cpu: "2000m"
+        memory: "4Gi"
+      limits:
+        memory: "8Gi"
+  commandErp:
+    enabled: true
+    replicaCount: 2
+    resources:
+      requests:
+        cpu: "1000m"
+        memory: "2Gi"
+      limits:
+        memory: "4Gi"
+
+optionalComponents:
+  sftpgo:
+    enabled: true
+  polarisIcebergCatalog:
+    enabled: true
+  clickhouseHotSink:
+    enabled: false

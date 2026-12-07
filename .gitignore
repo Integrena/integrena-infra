@@ -1,0 +1,11 @@
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+.pulumi/
+charts/**/*.tgz
+airgap-bundle/*.tar*
+.DS_Store
+*.pem
+*.key

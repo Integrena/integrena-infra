@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-ops-api
+  labels:
+    app.kubernetes.io/name: integrena-ops-api
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    integrena.io/utility-id: {{ .Values.global.utilityId | quote }}
+spec:
+  type: {{ .Values.opsApi.service.type }}
+  selector:
+    app.kubernetes.io/name: integrena-ops-api
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: http
+      port: {{ .Values.opsApi.service.port }}
+      targetPort: http
