@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Integrena Utility Cell Helm Values Schema",
   "type": "object",
-  "required": ["global", "security", "opsApi", "workers"],
+  "required": ["global", "security", "endpoints", "externalSecrets", "api", "workers"],
   "properties": {
     "global": {
       "type": "object",
@@ -16,14 +16,60 @@
     },
     "security": {
       "type": "object",
-      "required": ["enableNetworkPolicies", "runAsNonRoot", "runAsUser", "runAsGroup", "fsGroup", "readOnlyRootFilesystem"],
+      "required": [
+        "enableNetworkPolicies",
+        "runAsNonRoot",
+        "runAsUser",
+        "runAsGroup",
+        "fsGroup",
+        "readOnlyRootFilesystem",
+        "ingressNamespaceSelector"
+      ],
       "properties": {
         "enableNetworkPolicies": { "type": "boolean" },
         "runAsNonRoot": { "type": "boolean", "const": true },
         "runAsUser": { "type": "integer", "minimum": 1000 },
         "runAsGroup": { "type": "integer", "minimum": 1000 },
         "fsGroup": { "type": "integer", "minimum": 1000 },
-        "readOnlyRootFilesystem": { "type": "boolean", "const": true }
+        "readOnlyRootFilesystem": { "type": "boolean", "const": true },
+        "ingressNamespaceSelector": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "endpoints": {
+      "type": "object",
+      "required": [
+        "temporalAddress",
+        "temporalNamespace",
+        "kafkaBootstrapServers",
+        "objectStoreEndpoint",
+        "objectStoreBucket",
+        "icebergRestUri",
+        "oidcIssuerUrl",
+        "oidcJwksUri"
+      ],
+      "properties": {
+        "temporalAddress": { "type": "string", "minLength": 1 },
+        "temporalNamespace": { "type": "string", "minLength": 1 },
+        "kafkaBootstrapServers": { "type": "string", "minLength": 1 },
+        "objectStoreEndpoint": { "type": "string", "minLength": 1 },
+        "objectStoreBucket": { "type": "string", "minLength": 1 },
+        "icebergRestUri": { "type": "string", "minLength": 1 },
+        "oidcIssuerUrl": { "type": "string", "minLength": 1 },
+        "oidcJwksUri": { "type": "string", "minLength": 1 },
+        "clickhouseUrl": { "type": "string" }
+      }
+    },
+    "externalSecrets": {
+      "type": "object",
+      "required": ["enabled", "databaseSecretName", "cellSecretsName"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "databaseSecretName": { "type": "string", "minLength": 1 },
+        "cellSecretsName": { "type": "string", "minLength": 1 }
       }
     }
   }

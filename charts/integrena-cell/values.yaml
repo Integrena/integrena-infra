@@ -12,17 +12,32 @@ security:
   runAsGroup: 10001
   fsGroup: 10001
   readOnlyRootFilesystem: true
+  ingressNamespaceSelector:
+    kubernetes.io/metadata.name: ingress-nginx
+
+endpoints:
+  temporalAddress: "temporal.integrena-cell.svc.cluster.local:7233"
+  temporalNamespace: "default"
+  kafkaBootstrapServers: "kafka.integrena-cell.svc.cluster.local:9092"
+  objectStoreEndpoint: "http://minio.integrena-cell.svc.cluster.local:9000"
+  objectStoreBucket: "integrena-data"
+  icebergRestUri: "http://polaris.integrena-cell.svc.cluster.local:8181/api/catalog"
+  oidcIssuerUrl: "https://idp.utility.internal/realms/integrena"
+  oidcJwksUri: "https://idp.utility.internal/realms/integrena/protocol/openid-connect/certs"
+  clickhouseUrl: ""
 
 externalSecrets:
   enabled: true
+  databaseSecretName: "integrena-db-credentials"
+  cellSecretsName: "integrena-cell-secrets"
   secretStoreRef:
     kind: ClusterSecretStore
     name: utility-secret-store
 
-opsApi:
+api:
   replicaCount: 2
   image:
-    repository: integrena-ops-api
+    repository: integrena-api
     tag: "0.1.0"
   service:
     type: ClusterIP
@@ -45,6 +60,7 @@ workers:
         cpu: "500m"
         memory: "1Gi"
       limits:
+        cpu: "1500m"
         memory: "2Gi"
   amiBulk:
     enabled: true
@@ -54,6 +70,7 @@ workers:
         cpu: "2000m"
         memory: "4Gi"
       limits:
+        cpu: "4000m"
         memory: "8Gi"
   commandErp:
     enabled: true
@@ -63,6 +80,7 @@ workers:
         cpu: "1000m"
         memory: "2Gi"
       limits:
+        cpu: "2000m"
         memory: "4Gi"
 
 optionalComponents:
