@@ -1,0 +1,35 @@
+# Reference CloudNativePG Cluster CR matching providers/onprem/outputs.tf
+# Service endpoint created automatically by CNPG:
+#   integrena-pg-rw.integrena-platform.svc.cluster.local:5432
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: integrena-pg
+  namespace: integrena-platform
+  labels:
+    app.kubernetes.io/part-of: integrena-platform
+spec:
+  instances: 3
+  imageName: ghcr.io/cloudnative-pg/postgresql:16.6
+  primaryUpdateStrategy: unsupervised
+  storage:
+    size: 200Gi
+  bootstrap:
+    initdb:
+      database: integrena
+      owner: integrena_app
+  postgresql:
+    parameters:
+      ssl: "on"
+      log_connections: "on"
+      log_disconnections: "on"
+      log_min_duration_statement: "1000"
+  monitoring:
+    enablePodMonitor: true
+  resources:
+    requests:
+      cpu: "1"
+      memory: 2Gi
+    limits:
+      cpu: "4"
+      memory: 8Gi

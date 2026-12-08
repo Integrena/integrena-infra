@@ -1,0 +1,104 @@
+{{- if .Values.web.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-web
+  labels:
+    {{- include "integrena-cell.labels" . | nindent 4 }}
+    app.kubernetes.io/name: integrena-web
+    integrena.io/bulkhead: web
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  replicas: {{ .Values.web.replicaCount }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: integrena-web
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        {{- include "integrena-cell.labels" . | nindent 8 }}
+        app.kubernetes.io/name: integrena-web
+        integrena.io/bulkhead: web
+    spec:
+      serviceAccountName: {{ .Release.Name }}-web
+      automountServiceAccountToken: false
+      {{- include "integrena-cell.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        {{- include "integrena-cell.podSecurityContext" . | nindent 8 }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: integrena-web
+              app.kubernetes.io/instance: {{ .Release.Name }}
+      containers:
+        - name: web
+          image: {{ include "integrena-cell.image" (dict "registry" .Values.global.imageRegistry "airgapMirror" .Values.global.airgapMirrorRegistry "image" .Values.web.image) | quote }}
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.web.service.port }}
+              protocol: TCP
+          resources:
+            {{- toYaml .Values.web.resources | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 15
+            timeoutSeconds: 2
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+            timeoutSeconds: 2
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: nginx-cache
+              mountPath: /var/cache/nginx
+            - name: nginx-run
+              mountPath: /var/run
+          securityContext:
+            {{- include "integrena-cell.containerSecurityContext" . | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 32Mi
+        - name: nginx-cache
+          emptyDir:
+            sizeLimit: 32Mi
+        - name: nginx-run
+          emptyDir:
+            sizeLimit: 16Mi
+{{- if gt (int .Values.web.minAvailable) 0 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ .Release.Name }}-web
+  labels:
+    {{- include "integrena-cell.labels" . | nindent 4 }}
+    app.kubernetes.io/name: integrena-web
+    integrena.io/bulkhead: web
+spec:
+  minAvailable: {{ .Values.web.minAvailable }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: integrena-web
+      app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}
+{{- end }}

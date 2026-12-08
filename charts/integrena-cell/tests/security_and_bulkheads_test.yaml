@@ -1,0 +1,232 @@
+suite: NERC-CIP Restricted Pod Security & Bulkhead Isolation
+templates:
+  - api-deployment.yaml
+  - authz-manifest-configmap.yaml
+  - web-deployment.yaml
+  - worker-storm-outage.yaml
+  - worker-ami-bulk.yaml
+  - worker-command-erp.yaml
+  - worker-hes-vendors.yaml
+  - optional-components.yaml
+  - network-policy-bulkhead.yaml
+tests:
+  - it: enforces Restricted PSS and /readyz readiness probe on API Deployment
+    template: api-deployment.yaml
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+      - equal:
+          path: spec.template.spec.securityContext.seccompProfile.type
+          value: RuntimeDefault
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation
+          value: false
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true
+      - contains:
+          path: spec.template.spec.containers[0].securityContext.capabilities.drop
+          content: ALL
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /readyz
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INTEGRENA_OIDC_AUDIENCE
+            value: "integrena-api"
+
+  - it: adds checksum/authz-manifest rollout annotation and JSON path when authzManifest is enabled
+    template: api-deployment.yaml
+    documentIndex: 0
+    set:
+      authzManifest.enabled: true
+    asserts:
+      - isNotEmpty:
+          path: spec.template.metadata.annotations["checksum/authz-manifest"]
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: INTEGRENA_AUTHZ_MANIFEST_PATH
+            value: "/etc/integrena/authz/manifest.json"
+
+  - it: renders JSON AuthZ manifest ConfigMap when authzManifest is enabled
+    template: authz-manifest-configmap.yaml
+    set:
+      authzManifest.enabled: true
+    asserts:
+      - isKind:
+          of: ConfigMap
+      - isNotEmpty:
+          path: data["manifest.json"]
+
+  - it: pins immutable digest when image.digest is configured
+    template: api-deployment.yaml
+    documentIndex: 0
+    set:
+      api.image.digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: "ghcr.io/integrena/integrena-api@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+
+  - it: resolves third-party optional components from docker.io by default and airgapMirrorRegistry when set
+    template: optional-components.yaml
+    set:
+      optionalComponents.sftpgo.enabled: true
+      optionalComponents.polarisIcebergCatalog.enabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: "docker.io/drakkan/sftpgo:v2.6.6-alpine"
+        documentIndex: 0
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: "RELEASE-NAME-sftpgo"
+        documentIndex: 0
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: "docker.io/apache/polaris:0.9.0-incubating"
+        documentIndex: 2
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: "RELEASE-NAME-polaris"
+        documentIndex: 2
+
+  - it: overrides all registries when global.airgapMirrorRegistry is set
+    template: optional-components.yaml
+    set:
+      global.airgapMirrorRegistry: "harbor.utility.local/mirror"
+      optionalComponents.sftpgo.enabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: "harbor.utility.local/mirror/drakkan/sftpgo:v2.6.6-alpine"
+        documentIndex: 0
+
+  - it: omits spec.replicas on storm-outage worker when autoscalingEnabled is true to prevent Argo CD drift
+    template: worker-storm-outage.yaml
+    documentIndex: 0
+    asserts:
+      - isNull:
+          path: spec.replicas
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.exec.command
+          value:
+            - sh
+            - -c
+            - kill -0 1
+
+  - it: keeps HES mTLS secret isolated exclusively to command-erp-worker
+    template: worker-storm-outage.yaml
+    documentIndex: 0
+    asserts:
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: hes-mtls-certs
+
+  - it: mounts HES mTLS secret read-only on command-erp-worker
+    template: worker-command-erp.yaml
+    documentIndex: 0
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: hes-mtls-certs
+            mountPath: /var/run/integrena/mtls
+            readOnly: true
+
+  - it: renders KEDA ScaledObject instead of CPU HPA when keda.enabled is true
+    template: worker-storm-outage.yaml
+    set:
+      workers.stormOutage.keda.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 3
+      - isKind:
+          of: ScaledObject
+        documentIndex: 2
+
+  - it: enforces default-deny Ingress and Egress NetworkPolicy and optional SFTPGo/Polaris bulkheads
+    template: network-policy-bulkhead.yaml
+    set:
+      optionalComponents.sftpgo.enabled: true
+      optionalComponents.polarisIcebergCatalog.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 10
+      - isKind:
+          of: NetworkPolicy
+        documentIndex: 0
+      - equal:
+          path: spec.policyTypes
+          value:
+            - Ingress
+            - Egress
+        documentIndex: 0
+      - equal:
+          path: metadata.labels["integrena.io/bulkhead"]
+          value: sftpgo
+        documentIndex: 8
+      - equal:
+          path: metadata.labels["integrena.io/bulkhead"]
+          value: polaris
+        documentIndex: 9
+
+  - it: allows observability scrape ingress on api when serviceMonitor is enabled
+    template: network-policy-bulkhead.yaml
+    documentIndex: 2
+    set:
+      observability.serviceMonitor.enabled: true
+    asserts:
+      - contains:
+          path: spec.ingress[0].from
+          content:
+            namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: observability
+
+  - it: renders dedicated per-HES vendor worker pool when workers.hesVendors is configured
+    template: worker-hes-vendors.yaml
+    set:
+      workers.hesVendors:
+        - vendor: "itron"
+          replicaCount: 2
+          minAvailable: 1
+          maxRequestsPerSecond: 10
+          args: ["energy.workers.hes_vendor", "--vendor", "itron"]
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "1Gi"
+            limits:
+              cpu: "1000m"
+              memory: "2Gi"
+    asserts:
+      - hasDocuments:
+          count: 3
+      - isKind:
+          of: Deployment
+        documentIndex: 1
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-hes-itron-worker
+        documentIndex: 1
+
+  - it: omits PodDisruptionBudget when minAvailable is 0 to prevent single-replica drain deadlocks
+    template: api-deployment.yaml
+    set:
+      api.replicaCount: 1
+      api.minAvailable: 0
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: Deployment
+        documentIndex: 0

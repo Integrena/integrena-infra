@@ -1,21 +1,144 @@
 {{- if .Values.security.enableNetworkPolicies }}
+# 1. Default-deny ALL Ingress and Egress across the entire Utility Cell namespace
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ .Release.Name }}-default-deny-ingress
+  name: {{ .Release.Name }}-default-deny-all
+  labels:
+    {{- include "integrena-cell.labels" . | nindent 4 }}
 spec:
   podSelector: {}
   policyTypes:
     - Ingress
+    - Egress
 ---
+# 2. Allow cluster DNS (UDP/TCP 53) for all cell pods
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ .Release.Name }}-allow-api-ingress
+  name: {{ .Release.Name }}-allow-dns-egress
+  labels:
+    {{- include "integrena-cell.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.security.dnsNamespaceSelector | nindent 14 }}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+# 3. API bulkhead: Ingress ONLY from internal ingress controller; Egress ONLY to PG, Temporal, OIDC, Polaris, OTel
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-bulkhead-api
+  labels:
+    {{- include "integrena-cell.labels" . | nindent 4 }}
+    integrena.io/bulkhead: api
 spec:
   podSelector:
     matchLabels:
       app.kubernetes.io/name: integrena-api
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.security.ingressNamespaceSelector | nindent 14 }}
+        {{- if .Values.observability.serviceMonitor.enabled }}
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.security.observabilityNamespaceSelector | nindent 14 }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.api.service.port }}
+  egress:
+    - to:
+        {{- range .Values.security.databaseEgressCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.security.platformNamespaceSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        {{- range .Values.security.objectStoreEgressCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.security.platformNamespaceSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 9000
+    - to:
+        {{- range .Values.security.oidcEgressCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.security.platformNamespaceSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 443
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.security.platformNamespaceSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 7233
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: integrena-polaris
+              app.kubernetes.io/instance: {{ .Release.Name }}
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.security.platformNamespaceSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.optionalComponents.polarisIcebergCatalog.servicePort }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.security.observabilityNamespaceSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 4317
+---
+# 4. Web UI bulkhead: Ingress ONLY from internal ingress controller; ZERO application egress
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-bulkhead-web
+  labels:
+    {{- include "integrena-cell.labels" . | nindent 4 }}
+    integrena.io/bulkhead: web
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: integrena-web
       app.kubernetes.io/instance: {{ .Release.Name }}
   policyTypes:
     - Ingress
@@ -26,5 +149,371 @@ spec:
               {{- toYaml .Values.security.ingressNamespaceSelector | nindent 14 }}
       ports:
         - protocol: TCP
-          port: {{ .Values.api.service.port }}
+          port: {{ .Values.web.service.port }}
+---
+# 5. Storm Outage bulkhead: Egress ONLY to Kafka, PostgreSQL, OMS, and OTel (NO S3/HES access)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-bulkhead-storm-outage
+  labels:
+    {{- include "integrena-cell.labels" . | nindent 4 }}
+    integrena.io/bulkhead: storm-outage
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: integrena-storm-outage-worker
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        {{- range .Values.security.databaseEgressCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.security.platformNamespaceSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        {{- range .Values.security.kafkaEgressCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.security.platformNamespaceSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 9092
+        - protocol: TCP
+          port: 9093
+        - protocol: TCP
+          port: 9094
+        - protocol: TCP
+          port: 9098
+    - to:
+        {{- range .Values.security.omsExternalCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: 443
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.security.platformNamespaceSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 7233
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.security.observabilityNamespaceSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 4317
+---
+# 6. AMI Bulk bulkhead: Egress ONLY to S3/MinIO, Polaris Iceberg, PG, Temporal, OTel (NO HES/SAP access)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-bulkhead-ami-bulk
+  labels:
+    {{- include "integrena-cell.labels" . | nindent 4 }}
+    integrena.io/bulkhead: ami-bulk
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: integrena-ami-bulk-worker
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        {{- range .Values.security.databaseEgressCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.security.platformNamespaceSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        {{- range .Values.security.objectStoreEgressCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.security.platformNamespaceSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 9000
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.security.platformNamespaceSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 7233
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: integrena-polaris
+              app.kubernetes.io/instance: {{ .Release.Name }}
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.security.platformNamespaceSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.optionalComponents.polarisIcebergCatalog.servicePort }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.security.observabilityNamespaceSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 4317
+---
+# 7. Command & ERP bulkhead: Egress ONLY to allowlisted HES/MDM/SAP CIDRs, PG, Temporal, OTel
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-bulkhead-command-erp
+  labels:
+    {{- include "integrena-cell.labels" . | nindent 4 }}
+    integrena.io/bulkhead: command-erp
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: integrena-command-erp-worker
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        {{- range .Values.security.databaseEgressCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.security.platformNamespaceSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        {{- range .Values.security.commandErpExternalCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 8443
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.security.platformNamespaceSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 7233
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.security.observabilityNamespaceSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 4317
+---
+# 8. DB Migrator bulkhead: Egress ONLY to PostgreSQL 5432
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-bulkhead-migrator
+  labels:
+    {{- include "integrena-cell.labels" . | nindent 4 }}
+    integrena.io/bulkhead: migrator
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: integrena-db-migrator
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        {{- range .Values.security.databaseEgressCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.security.platformNamespaceSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 5432
+{{- if .Values.optionalComponents.sftpgo.enabled }}
+---
+# 9. SFTPGo bulkhead: Ingress ONLY from allowlisted utility SFTP CIDRs; Egress ONLY to Object Store
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-bulkhead-sftpgo
+  labels:
+    {{- include "integrena-cell.labels" . | nindent 4 }}
+    integrena.io/bulkhead: sftpgo
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: integrena-sftpgo
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        {{- range .Values.security.sftpIngressCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.optionalComponents.sftpgo.servicePort }}
+  egress:
+    - to:
+        {{- range .Values.security.objectStoreEgressCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.security.platformNamespaceSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 9000
+{{- end }}
+{{- if .Values.optionalComponents.polarisIcebergCatalog.enabled }}
+---
+# 10. Polaris Iceberg Catalog bulkhead: Ingress ONLY from ami-bulk and api pods; Egress ONLY to PG + Object Store
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-bulkhead-polaris
+  labels:
+    {{- include "integrena-cell.labels" . | nindent 4 }}
+    integrena.io/bulkhead: polaris
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: integrena-polaris
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: integrena-ami-bulk-worker
+              app.kubernetes.io/instance: {{ .Release.Name }}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: integrena-api
+              app.kubernetes.io/instance: {{ .Release.Name }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.optionalComponents.polarisIcebergCatalog.servicePort }}
+  egress:
+    - to:
+        {{- range .Values.security.databaseEgressCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.security.platformNamespaceSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        {{- range .Values.security.objectStoreEgressCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.security.platformNamespaceSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 9000
+{{- end }}
+{{- if .Values.workers.hesVendors }}
+---
+# 11. Dedicated Per-HES Vendor Bulkhead: Egress ONLY to allowlisted HES CIDRs, PG, Temporal, OTel
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-bulkhead-hes-vendors
+  labels:
+    {{- include "integrena-cell.labels" . | nindent 4 }}
+    integrena.io/bulkhead: hes-vendor
+spec:
+  podSelector:
+    matchLabels:
+      integrena.io/bulkhead: hes-vendor
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        {{- range .Values.security.databaseEgressCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.security.platformNamespaceSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        {{- range .Values.security.commandErpExternalCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 8443
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.security.platformNamespaceSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 7233
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.security.observabilityNamespaceSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 4317
+{{- end }}
 {{- end }}

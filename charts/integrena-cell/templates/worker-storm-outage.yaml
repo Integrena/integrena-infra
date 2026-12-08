@@ -1,0 +1,157 @@
+{{- if .Values.workers.stormOutage.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-storm-outage-worker
+  labels:
+    {{- include "integrena-cell.labels" . | nindent 4 }}
+    app.kubernetes.io/name: integrena-storm-outage-worker
+    integrena.io/bulkhead: storm-outage
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  {{- if not (or .Values.workers.stormOutage.autoscalingEnabled .Values.workers.stormOutage.keda.enabled) }}
+  replicas: {{ .Values.workers.stormOutage.replicaCount }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: integrena-storm-outage-worker
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        {{- include "integrena-cell.labels" . | nindent 8 }}
+        app.kubernetes.io/name: integrena-storm-outage-worker
+        integrena.io/bulkhead: storm-outage
+    spec:
+      serviceAccountName: {{ .Release.Name }}-storm-outage
+      automountServiceAccountToken: false
+      {{- include "integrena-cell.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        {{- include "integrena-cell.podSecurityContext" . | nindent 8 }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: integrena-storm-outage-worker
+              app.kubernetes.io/instance: {{ .Release.Name }}
+      terminationGracePeriodSeconds: 45
+      containers:
+        - name: storm-outage-worker
+          image: {{ include "integrena-cell.image" (dict "registry" .Values.global.imageRegistry "airgapMirror" .Values.global.airgapMirrorRegistry "image" .Values.workers.image) | quote }}
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          args:
+            {{- toYaml .Values.workers.stormOutage.args | nindent 12 }}
+          env:
+            {{- include "integrena-cell.commonEnv" . | nindent 12 }}
+            - name: INTEGRENA_WORKER_ROLE
+              value: "storm-outage"
+            - name: INTEGRENA_KAFKA_OUTAGE_TOPIC
+              value: {{ .Values.endpoints.kafkaOutageTopic | quote }}
+            - name: INTEGRENA_KAFKA_CONSUMER_GROUP
+              value: {{ .Values.endpoints.kafkaConsumerGroup | quote }}
+            - name: OTEL_SERVICE_NAME
+              value: "{{ .Values.global.utilityId }}-storm-outage-worker"
+            {{- with .Values.workers.stormOutage.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          resources:
+            {{- toYaml .Values.workers.stormOutage.resources | nindent 12 }}
+          livenessProbe:
+            exec:
+              command:
+                {{- toYaml .Values.workers.probeCommand | nindent 16 }}
+            initialDelaySeconds: 15
+            periodSeconds: 30
+            timeoutSeconds: 5
+          readinessProbe:
+            exec:
+              command:
+                {{- toYaml .Values.workers.probeCommand | nindent 16 }}
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 5
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: cell-secrets
+              mountPath: /var/run/integrena/secrets
+              readOnly: true
+          securityContext:
+            {{- include "integrena-cell.containerSecurityContext" . | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: cell-secrets
+          secret:
+            secretName: {{ .Values.externalSecrets.cellSecretsName | quote }}
+            optional: {{ not .Values.externalSecrets.enabled }}
+{{- if gt (int .Values.workers.stormOutage.minAvailable) 0 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ .Release.Name }}-storm-outage-worker
+  labels:
+    {{- include "integrena-cell.labels" . | nindent 4 }}
+    app.kubernetes.io/name: integrena-storm-outage-worker
+    integrena.io/bulkhead: storm-outage
+spec:
+  minAvailable: {{ .Values.workers.stormOutage.minAvailable }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: integrena-storm-outage-worker
+      app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}
+{{- if .Values.workers.stormOutage.keda.enabled }}
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ .Release.Name }}-storm-outage-kafka
+  labels:
+    {{- include "integrena-cell.labels" . | nindent 4 }}
+    integrena.io/bulkhead: storm-outage
+spec:
+  scaleTargetRef:
+    name: {{ .Release.Name }}-storm-outage-worker
+  pollingInterval: {{ .Values.workers.stormOutage.keda.pollingInterval }}
+  cooldownPeriod: {{ .Values.workers.stormOutage.keda.cooldownPeriod }}
+  minReplicaCount: {{ .Values.workers.stormOutage.minReplicas }}
+  maxReplicaCount: {{ .Values.workers.stormOutage.maxReplicas }}
+  triggers:
+    - type: kafka
+      metadata:
+        bootstrapServers: {{ .Values.endpoints.kafkaBootstrapServers | quote }}
+        consumerGroup: {{ .Values.endpoints.kafkaConsumerGroup | quote }}
+        topic: {{ .Values.endpoints.kafkaOutageTopic | quote }}
+        lagThreshold: {{ .Values.workers.stormOutage.keda.lagThreshold | quote }}
+{{- else if .Values.workers.stormOutage.autoscalingEnabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ .Release.Name }}-storm-outage-worker
+  labels:
+    {{- include "integrena-cell.labels" . | nindent 4 }}
+    integrena.io/bulkhead: storm-outage
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ .Release.Name }}-storm-outage-worker
+  minReplicas: {{ .Values.workers.stormOutage.minReplicas }}
+  maxReplicas: {{ .Values.workers.stormOutage.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.workers.stormOutage.targetCpuUtilizationPercentage }}
+{{- end }}
+{{- end }}

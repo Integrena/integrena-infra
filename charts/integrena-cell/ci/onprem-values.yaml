@@ -1,0 +1,34 @@
+# CI validation fixture: Air-Gapped / Private On-Premises Utility Cell (Harbor + MinIO + SFTPGo + Polaris)
+global:
+  utilityId: "state-discom-onprem"
+  env: "prod"
+  imageRegistry: "harbor.utility.local/integrena"
+  airgapMirrorRegistry: "harbor.utility.local/integrena"
+  imagePullPolicy: IfNotPresent
+  imagePullSecrets:
+    - harbor-pull-secret
+
+endpoints:
+  temporalAddress: "temporal-frontend.integrena-platform.svc.cluster.local:7233"
+  kafkaBootstrapServers: "integrena-kafka-kafka-bootstrap.integrena-platform.svc.cluster.local:9093"
+  objectStoreEndpoint: "https://minio.integrena-platform.svc.cluster.local:9000"
+  objectStoreBucket: "integrena-worm-data"
+  objectStoreAllowHttp: false
+  icebergRestUri: "http://onprem-polaris.integrena-cell.svc.cluster.local:8181/api/catalog"
+  oidcIssuerUrl: "https://keycloak.utility.local/realms/integrena"
+  oidcJwksUri: "https://keycloak.utility.local/realms/integrena/protocol/openid-connect/certs"
+  oidcAudience: "integrena-api"
+
+optionalComponents:
+  sftpgo:
+    enabled: true
+  polarisIcebergCatalog:
+    enabled: true
+  clickhouseHotSink:
+    enabled: false
+
+ingress:
+  enabled: true
+  className: "nginx"
+  host: "ops.utility.local"
+  tlsSecretName: "utility-local-ops-tls"

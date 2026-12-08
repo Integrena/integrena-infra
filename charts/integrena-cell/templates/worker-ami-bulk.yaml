@@ -1,0 +1,108 @@
+{{- if .Values.workers.amiBulk.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-ami-bulk-worker
+  labels:
+    {{- include "integrena-cell.labels" . | nindent 4 }}
+    app.kubernetes.io/name: integrena-ami-bulk-worker
+    integrena.io/bulkhead: ami-bulk
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  replicas: {{ .Values.workers.amiBulk.replicaCount }}
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: integrena-ami-bulk-worker
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        {{- include "integrena-cell.labels" . | nindent 8 }}
+        app.kubernetes.io/name: integrena-ami-bulk-worker
+        integrena.io/bulkhead: ami-bulk
+    spec:
+      serviceAccountName: {{ .Release.Name }}-ami-bulk
+      automountServiceAccountToken: false
+      {{- include "integrena-cell.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        {{- include "integrena-cell.podSecurityContext" . | nindent 8 }}
+      terminationGracePeriodSeconds: 120
+      containers:
+        - name: ami-bulk-worker
+          image: {{ include "integrena-cell.image" (dict "registry" .Values.global.imageRegistry "airgapMirror" .Values.global.airgapMirrorRegistry "image" .Values.workers.image) | quote }}
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          args:
+            {{- toYaml .Values.workers.amiBulk.args | nindent 12 }}
+          env:
+            {{- include "integrena-cell.commonEnv" . | nindent 12 }}
+            - name: INTEGRENA_WORKER_ROLE
+              value: "ami-bulk"
+            - name: OTEL_SERVICE_NAME
+              value: "{{ .Values.global.utilityId }}-ami-bulk-worker"
+            - name: INTEGRENA_OBJECT_STORE_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.externalSecrets.objectStoreSecretName | quote }}
+                  key: access_key
+                  optional: true
+            - name: INTEGRENA_OBJECT_STORE_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.externalSecrets.objectStoreSecretName | quote }}
+                  key: secret_key
+                  optional: true
+            {{- with .Values.workers.amiBulk.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          resources:
+            {{- toYaml .Values.workers.amiBulk.resources | nindent 12 }}
+          livenessProbe:
+            exec:
+              command:
+                {{- toYaml .Values.workers.probeCommand | nindent 16 }}
+            initialDelaySeconds: 15
+            periodSeconds: 30
+            timeoutSeconds: 5
+          readinessProbe:
+            exec:
+              command:
+                {{- toYaml .Values.workers.probeCommand | nindent 16 }}
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 5
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: cell-secrets
+              mountPath: /var/run/integrena/secrets
+              readOnly: true
+          securityContext:
+            {{- include "integrena-cell.containerSecurityContext" . | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi
+        - name: cell-secrets
+          secret:
+            secretName: {{ .Values.externalSecrets.cellSecretsName | quote }}
+            optional: {{ not .Values.externalSecrets.enabled }}
+{{- if gt (int .Values.workers.amiBulk.minAvailable) 0 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ .Release.Name }}-ami-bulk-worker
+  labels:
+    {{- include "integrena-cell.labels" . | nindent 4 }}
+    app.kubernetes.io/name: integrena-ami-bulk-worker
+    integrena.io/bulkhead: ami-bulk
+spec:
+  minAvailable: {{ .Values.workers.amiBulk.minAvailable }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: integrena-ami-bulk-worker
+      app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}
+{{- end }}

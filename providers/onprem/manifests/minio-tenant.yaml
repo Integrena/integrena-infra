@@ -1,0 +1,42 @@
+# Reference MinIO Operator Tenant CR matching providers/onprem/outputs.tf
+# Endpoint: https://minio.integrena-platform.svc.cluster.local:9000
+# Create WORM bucket 'integrena-worm-data' with Object Lock enabled after bootstrap.
+apiVersion: minio.min.io/v2
+kind: Tenant
+metadata:
+  name: minio
+  namespace: integrena-platform
+  labels:
+    app.kubernetes.io/part-of: integrena-platform
+spec:
+  requestAutoCert: true
+  configuration:
+    name: minio-env-configuration
+  pools:
+    - name: pool-0
+      servers: 4
+      volumesPerServer: 2
+      volumeClaimTemplate:
+        metadata:
+          name: data
+        spec:
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 500Gi
+      resources:
+        requests:
+          cpu: "500m"
+          memory: 2Gi
+        limits:
+          cpu: "2"
+          memory: 4Gi
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        runAsNonRoot: true
+  buckets:
+    - name: integrena-worm-data
+      objectLock: true

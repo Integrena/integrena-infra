@@ -1,0 +1,128 @@
+{{- range .Values.workers.hesVendors }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $.Release.Name }}-hes-{{ .vendor }}
+  labels:
+    {{- include "integrena-cell.labels" $ | nindent 4 }}
+    integrena.io/bulkhead: hes-vendor
+    integrena.io/hes-vendor: {{ .vendor | quote }}
+  {{- with .serviceAccountAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $.Release.Name }}-hes-{{ .vendor }}-worker
+  labels:
+    {{- include "integrena-cell.labels" $ | nindent 4 }}
+    app.kubernetes.io/name: integrena-hes-{{ .vendor }}-worker
+    integrena.io/bulkhead: hes-vendor
+    integrena.io/hes-vendor: {{ .vendor | quote }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  replicas: {{ .replicaCount }}
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: integrena-hes-{{ .vendor }}-worker
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+  template:
+    metadata:
+      labels:
+        {{- include "integrena-cell.labels" $ | nindent 8 }}
+        app.kubernetes.io/name: integrena-hes-{{ .vendor }}-worker
+        integrena.io/bulkhead: hes-vendor
+        integrena.io/hes-vendor: {{ .vendor | quote }}
+    spec:
+      serviceAccountName: {{ $.Release.Name }}-hes-{{ .vendor }}
+      automountServiceAccountToken: false
+      {{- include "integrena-cell.imagePullSecrets" $ | nindent 6 }}
+      securityContext:
+        {{- include "integrena-cell.podSecurityContext" $ | nindent 8 }}
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: hes-vendor-worker
+          image: {{ include "integrena-cell.image" (dict "registry" $.Values.global.imageRegistry "airgapMirror" $.Values.global.airgapMirrorRegistry "image" $.Values.workers.image) | quote }}
+          imagePullPolicy: {{ $.Values.global.imagePullPolicy }}
+          args:
+            {{- toYaml .args | nindent 12 }}
+          env:
+            {{- include "integrena-cell.commonEnv" $ | nindent 12 }}
+            - name: INTEGRENA_WORKER_ROLE
+              value: "hes-vendor"
+            - name: INTEGRENA_HES_VENDOR
+              value: {{ .vendor | quote }}
+            {{- if .maxRequestsPerSecond }}
+            - name: INTEGRENA_HES_MAX_RPS
+              value: {{ .maxRequestsPerSecond | quote }}
+            {{- end }}
+            - name: INTEGRENA_MTLS_DIR
+              value: "/var/run/integrena/mtls"
+            - name: OTEL_SERVICE_NAME
+              value: "{{ $.Values.global.utilityId }}-hes-{{ .vendor }}-worker"
+            {{- with .extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          resources:
+            {{- toYaml .resources | nindent 12 }}
+          livenessProbe:
+            exec:
+              command:
+                {{- toYaml $.Values.workers.probeCommand | nindent 16 }}
+            initialDelaySeconds: 15
+            periodSeconds: 30
+            timeoutSeconds: 5
+          readinessProbe:
+            exec:
+              command:
+                {{- toYaml $.Values.workers.probeCommand | nindent 16 }}
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 5
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: cell-secrets
+              mountPath: /var/run/integrena/secrets
+              readOnly: true
+            - name: hes-mtls-certs
+              mountPath: /var/run/integrena/mtls
+              readOnly: true
+          securityContext:
+            {{- include "integrena-cell.containerSecurityContext" $ | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: cell-secrets
+          secret:
+            secretName: {{ $.Values.externalSecrets.cellSecretsName | quote }}
+            optional: {{ not $.Values.externalSecrets.enabled }}
+        - name: hes-mtls-certs
+          secret:
+            secretName: {{ $.Values.externalSecrets.hesMtlsSecretName | quote }}
+            optional: {{ not $.Values.externalSecrets.enabled }}
+{{- if .minAvailable }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $.Release.Name }}-hes-{{ .vendor }}-worker
+  labels:
+    {{- include "integrena-cell.labels" $ | nindent 4 }}
+    app.kubernetes.io/name: integrena-hes-{{ .vendor }}-worker
+    integrena.io/bulkhead: hes-vendor
+spec:
+  minAvailable: {{ .minAvailable }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: integrena-hes-{{ .vendor }}-worker
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+{{- end }}
+{{- end }}

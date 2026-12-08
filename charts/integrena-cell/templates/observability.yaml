@@ -1,0 +1,64 @@
+{{- if .Values.observability.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ .Release.Name }}-api
+  labels:
+    {{- include "integrena-cell.labels" . | nindent 4 }}
+    {{- with .Values.observability.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: integrena-api
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: {{ .Values.observability.serviceMonitor.interval | quote }}
+      scrapeTimeout: {{ .Values.observability.serviceMonitor.scrapeTimeout | quote }}
+{{- end }}
+{{- if .Values.observability.prometheusRules.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ .Release.Name }}-cell-alerts
+  labels:
+    {{- include "integrena-cell.labels" . | nindent 4 }}
+    {{- with .Values.observability.prometheusRules.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: integrena.cell.sla
+      rules:
+        - alert: IntegrenaStormOutageSlaBreach
+          expr: histogram_quantile(0.99, sum(rate(integrena_storm_outage_e2e_seconds_bucket{utility_id="{{ .Values.global.utilityId }}"}[5m])) by (le)) > {{ .Values.observability.prometheusRules.stormLatencySlaSeconds }}
+          for: 2m
+          labels:
+            severity: critical
+            utility_id: {{ .Values.global.utilityId | quote }}
+          annotations:
+            summary: "Storm outage E2E P99 latency exceeded {{ .Values.observability.prometheusRules.stormLatencySlaSeconds }}s SLA"
+            description: "Storm outage pipeline for utility {{ .Values.global.utilityId }} is breaching its real-time OMS SLA."
+        - alert: IntegrenaAmiHighQuarantineRatio
+          expr: (sum(rate(integrena_ami_quarantined_rows_total{utility_id="{{ .Values.global.utilityId }}"}[15m])) / clamp_min(sum(rate(integrena_ami_raw_rows_total{utility_id="{{ .Values.global.utilityId }}"}[15m])), 1)) > {{ .Values.observability.prometheusRules.quarantineRatioThreshold }}
+          for: 10m
+          labels:
+            severity: warning
+            utility_id: {{ .Values.global.utilityId | quote }}
+          annotations:
+            summary: "AMI quarantine ratio exceeded {{ .Values.observability.prometheusRules.quarantineRatioThreshold }}"
+            description: "Elevated AMI VEE quarantine rate detected for utility {{ .Values.global.utilityId }}."
+        - alert: IntegrenaApiReadinessDegraded
+          expr: kube_deployment_status_replicas_available{deployment="{{ .Release.Name }}-api"} < {{ .Values.api.minAvailable }}
+          for: 2m
+          labels:
+            severity: critical
+            utility_id: {{ .Values.global.utilityId | quote }}
+          annotations:
+            summary: "Integrena Operations API below minAvailable replicas"
+            description: "Available API pods dropped below {{ .Values.api.minAvailable }} (check /readyz for Local PDP or PostgreSQL connectivity)."
+{{- end }}

@@ -1,9 +1,16 @@
-# Safe, cloud-agnostic defaults for a Single-Tenant Utility Cell
+# Cloud-agnostic, zero-trust defaults for a Single-Tenant Utility Cell
+# Compatible with AWS EKS, Azure AKS, GCP GKE, Red Hat OpenShift, Rancher RKE2, and Air-Gapped K8s.
+
 global:
   utilityId: "reference-sandbox"
   env: "dev"
   imageRegistry: "ghcr.io/integrena"
+  # When non-empty (e.g. "harbor.utility.local/mirror"), overrides BOTH first-party and third-party image registries.
+  airgapMirrorRegistry: ""
   imagePullPolicy: IfNotPresent
+  imagePullSecrets: []
+  cellOrgUnitId: "opco_root"
+  commonLabels: {}
 
 security:
   enableNetworkPolicies: true
@@ -12,33 +19,117 @@ security:
   runAsGroup: 10001
   fsGroup: 10001
   readOnlyRootFilesystem: true
+  dnsNamespaceSelector:
+    kubernetes.io/metadata.name: kube-system
   ingressNamespaceSelector:
     kubernetes.io/metadata.name: ingress-nginx
+  # Namespace hosting cluster-internal platform operators (On-Prem CloudNativePG, Strimzi, MinIO, Temporal, Keycloak)
+  platformNamespaceSelector:
+    kubernetes.io/metadata.name: integrena-platform
+  # Namespace hosting OTel Collector / Prometheus
+  observabilityNamespaceSelector:
+    kubernetes.io/metadata.name: observability
+  # Explicit VPC/PrivateLink CIDR allowlists for cloud-managed endpoints
+  databaseEgressCidrs:
+    - "10.0.0.0/8"
+  kafkaEgressCidrs:
+    - "10.0.0.0/8"
+  objectStoreEgressCidrs:
+    - "10.0.0.0/8"
+  oidcEgressCidrs:
+    - "10.0.0.0/8"
+  # Explicit HES / MDM / SAP PrivateLink or VPN CIDRs reachable ONLY by command-erp-worker
+  commandErpExternalCidrs:
+    - "10.0.0.0/8"
+  # Explicit OMS endpoint CIDRs reachable ONLY by storm-outage-worker
+  omsExternalCidrs:
+    - "10.0.0.0/8"
+  # Optional SFTP inbound CIDRs (e.g. utility HES SFTP drop sources) when optionalComponents.sftpgo.enabled=true
+  sftpIngressCidrs:
+    - "10.0.0.0/8"
 
 endpoints:
-  temporalAddress: "temporal.integrena-cell.svc.cluster.local:7233"
+  temporalAddress: "temporal.integrena-platform.svc.cluster.local:7233"
   temporalNamespace: "default"
-  kafkaBootstrapServers: "kafka.integrena-cell.svc.cluster.local:9092"
-  objectStoreEndpoint: "http://minio.integrena-cell.svc.cluster.local:9000"
+  kafkaBootstrapServers: "kafka.integrena-platform.svc.cluster.local:9093"
+  kafkaOutageTopic: "energy.outages.realtime"
+  kafkaConsumerGroup: "integrena-storm-outage-workers"
+  objectStoreScheme: "s3"
+  objectStoreEndpoint: "https://s3.utility.internal"
   objectStoreBucket: "integrena-data"
-  icebergRestUri: "http://polaris.integrena-cell.svc.cluster.local:8181/api/catalog"
+  objectStoreAllowHttp: false
+  icebergRestUri: "https://polaris.utility.internal/api/catalog"
   oidcIssuerUrl: "https://idp.utility.internal/realms/integrena"
   oidcJwksUri: "https://idp.utility.internal/realms/integrena/protocol/openid-connect/certs"
+  oidcAudience: "integrena-api"
+  trustedProxyCidrs: "10.0.0.0/8"
   clickhouseUrl: ""
+  otelExporterOtlpEndpoint: "http://otel-collector.observability.svc.cluster.local:4317"
 
 externalSecrets:
   enabled: true
+  refreshInterval: "15m"
   databaseSecretName: "integrena-db-credentials"
   cellSecretsName: "integrena-cell-secrets"
+  objectStoreSecretName: "integrena-object-store-credentials"
+  hesMtlsSecretName: "integrena-hes-mtls-certs"
   secretStoreRef:
     kind: ClusterSecretStore
     name: utility-secret-store
+  remoteKeys:
+    databaseUrl: "integrena/database/url"
+    oidcClientSecret: "integrena/oidc/client_secret"
+    objectStoreAccessKey: "integrena/object_store/access_key"
+    objectStoreSecretKey: "integrena/object_store/secret_key"
+    hesMtlsCert: "integrena/hes/mtls_client_cert_pem"
+    hesMtlsKey: "integrena/hes/mtls_client_key_pem"
+    hesCaBundle: "integrena/hes/ca_bundle_pem"
+
+serviceAccounts:
+  api:
+    annotations: {}
+  web:
+    annotations: {}
+  stormOutage:
+    annotations: {}
+  amiBulk:
+    annotations: {}
+  commandErp:
+    annotations: {}
+  migrator:
+    annotations: {}
+  sftpgo:
+    annotations: {}
+  polaris:
+    annotations: {}
+
+authzManifest:
+  enabled: false
+  # JSON document parsed 1:1 by integrena-core load_cell_authz_directory() (json.loads)
+  content: |
+    {
+      "org_units": [
+        {
+          "org_unit_id": "opco_root",
+          "name": "Utility Root",
+          "level": "OPERATING_COMPANY",
+          "hierarchy_path": "opco_root"
+        }
+      ],
+      "roles": [],
+      "principals": [],
+      "policy_rules": []
+    }
 
 api:
+  enabled: true
   replicaCount: 2
+  minAvailable: 1
   image:
+    registry: ""
     repository: integrena-api
-    tag: "0.1.0"
+    tag: "0.2.0"
+    digest: ""
   service:
     type: ClusterIP
     port: 8000
@@ -46,47 +137,198 @@ api:
     requests:
       cpu: "250m"
       memory: "512Mi"
+      ephemeral-storage: "256Mi"
     limits:
       cpu: "1000m"
       memory: "1Gi"
+      ephemeral-storage: "512Mi"
+  extraEnv: []
+
+web:
+  enabled: true
+  replicaCount: 2
+  minAvailable: 1
+  image:
+    registry: ""
+    repository: integrena-web
+    tag: "0.2.0"
+    digest: ""
+  service:
+    type: ClusterIP
+    port: 8080
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "128Mi"
+      ephemeral-storage: "128Mi"
+    limits:
+      cpu: "500m"
+      memory: "256Mi"
+      ephemeral-storage: "256Mi"
+
+ingress:
+  enabled: false
+  className: "nginx"
+  host: "ops.utility.internal"
+  tlsSecretName: "integrena-ops-tls"
+  annotations: {}
+
+migrations:
+  enabled: true
+  useArgoPreSyncHook: true
+  backoffLimit: 3
+  activeDeadlineSeconds: 600
+  ttlSecondsAfterFinished: 600
+  image:
+    registry: ""
+    repository: integrena-runtime
+    tag: "0.2.0"
+    digest: ""
+  command:
+    - "python"
+    - "-m"
+    - "alembic"
+    - "-c"
+    - "/app/platform/database/alembic.ini"
+    - "upgrade"
+    - "head"
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+      ephemeral-storage: "256Mi"
+    limits:
+      cpu: "1000m"
+      memory: "1Gi"
+      ephemeral-storage: "512Mi"
 
 workers:
+  image:
+    registry: ""
+    repository: integrena-runtime
+    tag: "0.2.0"
+    digest: ""
+  probeCommand:
+    - "sh"
+    - "-c"
+    - "kill -0 1"
   stormOutage:
     enabled: true
+    autoscalingEnabled: true
     replicaCount: 2
+    minReplicas: 2
     maxReplicas: 30
+    minAvailable: 1
+    targetCpuUtilizationPercentage: 70
+    keda:
+      enabled: false
+      lagThreshold: "500"
+      pollingInterval: 10
+      cooldownPeriod: 120
+    args:
+      - "energy.storm_worker"
     resources:
       requests:
         cpu: "500m"
         memory: "1Gi"
+        ephemeral-storage: "256Mi"
       limits:
         cpu: "1500m"
         memory: "2Gi"
+        ephemeral-storage: "512Mi"
+    extraEnv: []
   amiBulk:
     enabled: true
     replicaCount: 2
+    minAvailable: 1
+    args:
+      - "energy.workers.ami_bulk"
     resources:
       requests:
         cpu: "2000m"
         memory: "4Gi"
+        ephemeral-storage: "2Gi"
       limits:
         cpu: "4000m"
         memory: "8Gi"
+        ephemeral-storage: "4Gi"
+    extraEnv: []
   commandErp:
     enabled: true
     replicaCount: 2
+    minAvailable: 1
+    args:
+      - "energy.workers.command_erp"
     resources:
       requests:
         cpu: "1000m"
         memory: "2Gi"
+        ephemeral-storage: "256Mi"
       limits:
         cpu: "2000m"
         memory: "4Gi"
+        ephemeral-storage: "512Mi"
+    extraEnv: []
+  # Optional Worker Pool 4: Dedicated per-HES rate-limited bulkhead deployments (e.g. itron @ 10 req/s)
+  # Example entry:
+  #   - vendor: "itron"
+  #     replicaCount: 2
+  #     minAvailable: 1
+  #     maxRequestsPerSecond: 10
+  #     args: ["energy.workers.hes_vendor", "--vendor", "itron"]
+  #     resources:
+  #       requests: { cpu: "500m", memory: "1Gi", ephemeral-storage: "256Mi" }
+  #       limits: { cpu: "1000m", memory: "2Gi", ephemeral-storage: "512Mi" }
+  hesVendors: []
 
 optionalComponents:
   sftpgo:
-    enabled: true
+    enabled: false
+    replicaCount: 1
+    image:
+      registry: "docker.io"
+      repository: drakkan/sftpgo
+      tag: "v2.6.6-alpine"
+      digest: ""
+    servicePort: 2022
+    resources:
+      requests:
+        cpu: "250m"
+        memory: "256Mi"
+        ephemeral-storage: "256Mi"
+      limits:
+        cpu: "1000m"
+        memory: "1Gi"
+        ephemeral-storage: "1Gi"
   polarisIcebergCatalog:
-    enabled: true
+    enabled: false
+    replicaCount: 1
+    image:
+      registry: "docker.io"
+      repository: apache/polaris
+      tag: "0.9.0-incubating"
+      digest: ""
+    servicePort: 8181
+    resources:
+      requests:
+        cpu: "500m"
+        memory: "1Gi"
+        ephemeral-storage: "256Mi"
+      limits:
+        cpu: "2000m"
+        memory: "2Gi"
+        ephemeral-storage: "512Mi"
   clickhouseHotSink:
     enabled: false
+
+observability:
+  serviceMonitor:
+    enabled: false
+    interval: "30s"
+    scrapeTimeout: "10s"
+    labels: {}
+  prometheusRules:
+    enabled: false
+    labels: {}
+    stormLatencySlaSeconds: 5
+    quarantineRatioThreshold: 0.05

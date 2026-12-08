@@ -1,0 +1,66 @@
+name: Release OCI Helm Chart
+
+on:
+  push:
+    tags:
+      - "chart-v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish-oci-chart:
+    name: Package, Push & Cosign Sign integrena-cell OCI Chart
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: "v3.17.0"
+
+      - uses: sigstore/cosign-installer@v3
+
+      - name: Lint and package integrena-cell Helm chart
+        run: |
+          helm lint --strict charts/integrena-cell
+          mkdir -p dist
+          helm package charts/integrena-cell --destination dist
+
+      - name: Log in to GHCR OCI registry
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "${GHCR_TOKEN}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Push OCI Helm chart and capture digest
+        id: push
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          charts=(dist/integrena-cell-*.tgz)
+          if (( ${#charts[@]} != 1 )); then
+            echo "ERROR: expected exactly 1 packaged chart archive, found ${#charts[@]}" >&2
+            exit 1
+          fi
+          CHART_TGZ="${charts[0]}"
+          OUT="$(helm push "${CHART_TGZ}" "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts" 2>&1)"
+          echo "${OUT}"
+          DIGEST="$(printf '%s\n' "${OUT}" | awk '/Digest:/ {print $2}')"
+          [[ -n "${DIGEST}" ]] || { echo "ERROR: failed to parse OCI digest from helm push output" >&2; exit 1; }
+          VERSION="$(basename "${CHART_TGZ}" .tgz | sed 's/integrena-cell-//')"
+          echo "digest=${DIGEST}" >> "${GITHUB_OUTPUT}"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+
+      - name: Sign OCI Helm chart digest with Cosign OIDC
+        env:
+          CHART_DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          cosign sign --yes "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts/integrena-cell@${CHART_DIGEST}"

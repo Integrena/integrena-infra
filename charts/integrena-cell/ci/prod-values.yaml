@@ -1,0 +1,56 @@
+# CI validation fixture: Production Utility Cell (KEDA + Digest Pinning + Observability + Ingress)
+global:
+  utilityId: "acme-power"
+  env: "prod"
+  imageRegistry: "ghcr.io/integrena"
+
+api:
+  replicaCount: 3
+  minAvailable: 2
+  image:
+    repository: integrena-api
+    tag: "0.2.0"
+    digest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+
+web:
+  replicaCount: 3
+  minAvailable: 2
+  image:
+    repository: integrena-web
+    tag: "0.2.0"
+    digest: "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+
+workers:
+  image:
+    repository: integrena-runtime
+    tag: "0.2.0"
+    digest: "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+  stormOutage:
+    replicaCount: 4
+    minReplicas: 4
+    maxReplicas: 30
+    minAvailable: 2
+    keda:
+      enabled: true
+      lagThreshold: "500"
+  amiBulk:
+    replicaCount: 4
+    minAvailable: 2
+  commandErp:
+    replicaCount: 3
+    minAvailable: 2
+
+ingress:
+  enabled: true
+  className: "nginx"
+  host: "ops.acme.internal"
+  tlsSecretName: "acme-prod-ops-tls"
+
+authzManifest:
+  enabled: true
+
+observability:
+  serviceMonitor:
+    enabled: true
+  prometheusRules:
+    enabled: true
