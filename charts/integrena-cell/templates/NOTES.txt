@@ -1,0 +1,19 @@
+Integrena Single-Tenant Utility Cell deployed!
+
+  Release:     {{ .Release.Name }}
+  Namespace:   {{ .Release.Namespace }}
+  Utility ID:  {{ .Values.global.utilityId }}
+  Environment: {{ .Values.global.env }}
+
+Active Bulkheads & Optional Components:
+  - Operations API:        {{ .Values.api.enabled }} (Service: {{ .Release.Name }}-api:{{ .Values.api.service.port }}, readiness: /readyz)
+  - Operations Cockpit UI: {{ .Values.web.enabled }} (Service: {{ .Release.Name }}-web:{{ .Values.web.service.port }})
+  - Storm Outage Worker:   {{ .Values.workers.stormOutage.enabled }} (KEDA: {{ .Values.workers.stormOutage.keda.enabled }})
+  - AMI Bulk Worker:       {{ .Values.workers.amiBulk.enabled }}
+  - Command & ERP Worker:  {{ .Values.workers.commandErp.enabled }}
+  - Per-HES Vendor Pools:  {{ len .Values.workers.hesVendors }}
+  - SFTPGo Drop Server:    {{ .Values.optionalComponents.sftpgo.enabled }}
+  - Polaris Iceberg Cat.:  {{ .Values.optionalComponents.polarisIcebergCatalog.enabled }}
+  - TLS Ops Ingress:       {{ .Values.ingress.enabled }}{{ if .Values.ingress.enabled }} (https://{{ .Values.ingress.host }}){{ end }}
+  - Zero-Trust NetPols:    {{ .Values.security.enableNetworkPolicies }}
+  - External Secrets:      {{ .Values.externalSecrets.enabled }}

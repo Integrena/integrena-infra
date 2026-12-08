@@ -1,0 +1,157 @@
+# Hardened Per-Customer In-Cluster Argo CD Helm values (argo/argo-cd chart)
+# Pull-only GitOps agent: zero public LoadBalancer, Restricted PSS, OIDC SSO, strict RBAC.
+
+global:
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+
+configs:
+  params:
+    server.insecure: false
+    server.disable.auth: false
+    controller.status.processors: 20
+    controller.operation.processors: 10
+  cm:
+    # Override per utility cell in utility-<customer>/argocd/values-override.yaml
+    url: "https://argocd.utility.internal"
+    admin.enabled: "false"
+    statusbadge.enabled: "false"
+    exec.enabled: "false"
+    timeout.reconciliation: "180s"
+    # Native OIDC SSO (replaces Dex; clientSecret injected via ExternalSecret 'argocd-secret')
+    oidc.config: |
+      name: Utility-OIDC
+      issuer: https://idp.utility.internal/realms/integrena
+      clientID: integrena-argocd
+      clientSecret: $oidc.utility.clientSecret
+      requestedScopes: ["openid", "profile", "email", "groups"]
+    resource.exclusions: |
+      - apiGroups:
+          - cilium.io
+        kinds:
+          - CiliumIdentity
+        clusters:
+          - "*"
+  rbac:
+    policy.default: role:readonly
+    policy.csv: |
+      # Integrena Infra Engineers: non-destructive Sync/Diff/Rollback inside customer cell projects (no wildcard delete)
+      g, integrena-infra-ops, role:integrena-ops
+      p, role:integrena-ops, applications, get, integrena-cell/*, allow
+      p, role:integrena-ops, applications, sync, integrena-cell/*, allow
+      p, role:integrena-ops, applications, override, integrena-cell/*, allow
+      p, role:integrena-ops, applications, action/*, integrena-cell/*, allow
+      p, role:integrena-ops, logs, get, integrena-cell/*, allow
+      p, role:integrena-ops, projects, get, integrena-cell, allow
+      # Optional Utility Security Auditors: strictly read-only visibility
+      g, utility-auditors, role:utility-readonly
+      p, role:utility-readonly, applications, get, integrena-cell/*, allow
+      p, role:utility-readonly, projects, get, integrena-cell, allow
+
+server:
+  replicas: 2
+  service:
+    type: ClusterIP
+  autoscaling:
+    enabled: false
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    capabilities:
+      drop:
+        - ALL
+    seccompProfile:
+      type: RuntimeDefault
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "256Mi"
+    limits:
+      cpu: "500m"
+      memory: "512Mi"
+
+repoServer:
+  replicas: 2
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    capabilities:
+      drop:
+        - ALL
+    seccompProfile:
+      type: RuntimeDefault
+  resources:
+    requests:
+      cpu: "200m"
+      memory: "256Mi"
+    limits:
+      cpu: "1000m"
+      memory: "1Gi"
+
+controller:
+  replicas: 1
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    capabilities:
+      drop:
+        - ALL
+    seccompProfile:
+      type: RuntimeDefault
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+    limits:
+      cpu: "1000m"
+      memory: "1Gi"
+
+applicationSet:
+  replicas: 2
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    capabilities:
+      drop:
+        - ALL
+    seccompProfile:
+      type: RuntimeDefault
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "128Mi"
+    limits:
+      cpu: "500m"
+      memory: "256Mi"
+
+redis:
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    capabilities:
+      drop:
+        - ALL
+    seccompProfile:
+      type: RuntimeDefault
+
+dex:
+  enabled: false
+
+notifications:
+  enabled: true
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    capabilities:
+      drop:
+        - ALL
+    seccompProfile:
+      type: RuntimeDefault

@@ -1,0 +1,175 @@
+{{- if .Values.optionalComponents.sftpgo.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-sftpgo
+  labels:
+    {{- include "integrena-cell.labels" . | nindent 4 }}
+    app.kubernetes.io/name: integrena-sftpgo
+    integrena.io/bulkhead: sftpgo
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  replicas: {{ .Values.optionalComponents.sftpgo.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: integrena-sftpgo
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        {{- include "integrena-cell.labels" . | nindent 8 }}
+        app.kubernetes.io/name: integrena-sftpgo
+        integrena.io/bulkhead: sftpgo
+    spec:
+      serviceAccountName: {{ .Release.Name }}-sftpgo
+      automountServiceAccountToken: false
+      {{- include "integrena-cell.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        {{- include "integrena-cell.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: sftpgo
+          image: {{ include "integrena-cell.image" (dict "registry" .Values.global.imageRegistry "airgapMirror" .Values.global.airgapMirrorRegistry "image" .Values.optionalComponents.sftpgo.image) | quote }}
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          env:
+            - name: SFTPGO_SFTPD__BINDINGS__0__PORT
+              value: {{ .Values.optionalComponents.sftpgo.servicePort | quote }}
+            - name: SFTPGO_HTTPD__BINDINGS__0__PORT
+              value: "8080"
+          ports:
+            - name: sftp
+              containerPort: {{ .Values.optionalComponents.sftpgo.servicePort }}
+              protocol: TCP
+            - name: health
+              containerPort: 8080
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.optionalComponents.sftpgo.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: sftpgo-data
+              mountPath: /var/lib/sftpgo
+          securityContext:
+            {{- include "integrena-cell.containerSecurityContext" . | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: sftpgo-data
+          emptyDir:
+            sizeLimit: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-sftpgo
+  labels:
+    {{- include "integrena-cell.labels" . | nindent 4 }}
+    app.kubernetes.io/name: integrena-sftpgo
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: integrena-sftpgo
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: sftp
+      port: {{ .Values.optionalComponents.sftpgo.servicePort }}
+      targetPort: sftp
+      protocol: TCP
+{{- end }}
+{{- if .Values.optionalComponents.polarisIcebergCatalog.enabled }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-polaris
+  labels:
+    {{- include "integrena-cell.labels" . | nindent 4 }}
+    app.kubernetes.io/name: integrena-polaris
+    integrena.io/bulkhead: polaris
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  replicas: {{ .Values.optionalComponents.polarisIcebergCatalog.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: integrena-polaris
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        {{- include "integrena-cell.labels" . | nindent 8 }}
+        app.kubernetes.io/name: integrena-polaris
+        integrena.io/bulkhead: polaris
+    spec:
+      serviceAccountName: {{ .Release.Name }}-polaris
+      automountServiceAccountToken: false
+      {{- include "integrena-cell.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        {{- include "integrena-cell.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: polaris
+          image: {{ include "integrena-cell.image" (dict "registry" .Values.global.imageRegistry "airgapMirror" .Values.global.airgapMirrorRegistry "image" .Values.optionalComponents.polarisIcebergCatalog.image) | quote }}
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.optionalComponents.polarisIcebergCatalog.servicePort }}
+              protocol: TCP
+            - name: management
+              containerPort: 8182
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /q/health/live
+              port: management
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /q/health/ready
+              port: management
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            {{- toYaml .Values.optionalComponents.polarisIcebergCatalog.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          securityContext:
+            {{- include "integrena-cell.containerSecurityContext" . | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-polaris
+  labels:
+    {{- include "integrena-cell.labels" . | nindent 4 }}
+    app.kubernetes.io/name: integrena-polaris
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: integrena-polaris
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: http
+      port: {{ .Values.optionalComponents.polarisIcebergCatalog.servicePort }}
+      targetPort: http
+      protocol: TCP
+{{- end }}

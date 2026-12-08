@@ -1,0 +1,15 @@
+# Example air-gap image list matching charts/integrena-cell/values.yaml
+# Format: <source-image-ref> <target-relative-ref-under-airgapMirrorRegistry>
+# Import with:
+#   ./airgap-bundle/import-to-private-registry.sh --bundle-dir ./bundle --target-registry harbor.utility.local/integrena
+# Then set in Helm values:
+#   global.airgapMirrorRegistry: "harbor.utility.local/integrena"
+
+# First-party Integrena Utility Cell images
+ghcr.io/integrena/integrena-api:0.2.0 integrena-api:0.2.0
+ghcr.io/integrena/integrena-web:0.2.0 integrena-web:0.2.0
+ghcr.io/integrena/integrena-runtime:0.2.0 integrena-runtime:0.2.0
+
+# Optional third-party cell components
+docker.io/drakkan/sftpgo:v2.6.6-alpine drakkan/sftpgo:v2.6.6-alpine
+docker.io/apache/polaris:0.9.0-incubating apache/polaris:0.9.0-incubating

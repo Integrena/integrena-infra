@@ -1,0 +1,49 @@
+# Template Per-Customer Pull-Only Argo CD Application (Multi-Source: OCI Helm Chart + Customer Values Repo)
+# Copy into utility-<customer>/deploy/gitops/application-prod.yaml and replace placeholders.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: integrena-cell-prod
+  namespace: argocd
+  labels:
+    integrena.io/env: prod
+    integrena.io/managed-by: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: integrena-cell
+  sources:
+    - repoURL: ghcr.io/integrena/charts
+      chart: integrena-cell
+      targetRevision: "0.2.0"
+      helm:
+        releaseName: integrena-cell
+        valueFiles:
+          - $values/deploy/helm/values-base.yaml
+          - $values/deploy/helm/values-prod.yaml
+    - repoURL: https://github.com/Integrena/utility-reference-sandbox.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: integrena-prod
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      name: integrena-cell-storm-outage-worker
+      jsonPointers:
+        - /spec/replicas
+  syncPolicy:
+    # Production intentionally requires manual UI Diff review + Sync click by Integrena Infra Engineer.
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - RespectIgnoreDifferences=true
+      - PrunePropagationPolicy=foreground
+      - PruneLast=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m

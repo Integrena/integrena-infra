@@ -1,0 +1,12 @@
+{{- if .Values.authzManifest.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-authz-manifest
+  labels:
+    {{- include "integrena-cell.labels" . | nindent 4 }}
+    integrena.io/bulkhead: api
+data:
+  manifest.json: |
+    {{- .Values.authzManifest.content | nindent 4 }}
+{{- end }}
