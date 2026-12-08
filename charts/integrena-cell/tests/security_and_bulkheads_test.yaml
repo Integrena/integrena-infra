@@ -1,6 +1,7 @@
 suite: NERC-CIP Restricted Pod Security & Bulkhead Isolation
 templates:
   - api-deployment.yaml
+  - authz-manifest-configmap.yaml
   - web-deployment.yaml
   - worker-storm-outage.yaml
   - worker-ami-bulk.yaml
@@ -53,6 +54,16 @@ tests:
           content:
             name: INTEGRENA_AUTHZ_MANIFEST_PATH
             value: "/etc/integrena/authz/manifest.json"
+
+  - it: renders JSON AuthZ manifest ConfigMap when authzManifest is enabled
+    template: authz-manifest-configmap.yaml
+    set:
+      authzManifest.enabled: true
+    asserts:
+      - isKind:
+          of: ConfigMap
+      - isNotEmpty:
+          path: data["manifest.json"]
 
   - it: pins immutable digest when image.digest is configured
     template: api-deployment.yaml

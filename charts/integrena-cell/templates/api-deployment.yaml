@@ -29,7 +29,7 @@ spec:
         integrena.io/bulkhead: api
       {{- if .Values.authzManifest.enabled }}
       annotations:
-        checksum/authz-manifest: {{ include (print $.Template.BasePath "/authz-manifest-configmap.yaml") . | sha256sum }}
+        checksum/authz-manifest: {{ .Values.authzManifest.content | sha256sum }}
       {{- end }}
     spec:
       serviceAccountName: {{ .Release.Name }}-api
